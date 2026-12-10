@@ -1,0 +1,29 @@
+ATLAS DATA API — DEVELOPER REFERENCE & FAQ (v2.4)
+=================================================
+
+1. AUTHENTICATION
+All requests to https://api.atlasdata.dev/v2 must include a Bearer token in the Authorization header:
+  Authorization: Bearer atl_live_<your_secret_key>
+
+Sandbox keys start with the prefix "atl_test_" and automatically expire after 30 days. Keys can be rotated with zero downtime using the dual-key grace window (old keys remain valid for 24 hours after rotation).
+
+2. RATE LIMITS
+Rate limits are enforced per API key using a sliding 60-second window:
+- Starter tier: 120 requests per minute (burst up to 20 concurrent requests)
+- Growth tier: 1,200 requests per minute (burst up to 100 concurrent requests)
+- Enterprise tier: 10,000 requests per minute with dedicated shards
+
+Every response includes X-RateLimit-Remaining and X-RateLimit-Reset (Unix epoch seconds). Exceeding the limit returns HTTP 429 Too Many Requests with a Retry-After header.
+
+3. PAGINATION
+List endpoints return up to 50 records by default and accept a "limit" query parameter up to 250. Pass the opaque "next_cursor" string from the previous response into "?cursor=..." to fetch the following page. Offset-based pagination is deprecated and disabled in v2.4.
+
+4. WEBHOOK DELIVERY & RETRIES
+Atlas signs every webhook payload with HMAC-SHA256 in the "X-Atlas-Signature" header. Your endpoint must respond with a 2xx status code within 5 seconds. Failed deliveries are retried automatically with exponential backoff at: 1 minute, 5 minutes, 30 minutes, 2 hours, and 12 hours (5 total retries). After 5 failed attempts, the event is moved to the Dead Letter Queue (DLQ) for 7 days.
+
+5. COMMON ERROR CODES
+- 400 BAD_REQUEST: Malformed JSON or missing required field. Check the "field_errors" array in the body.
+- 401 UNAUTHORIZED: Missing, malformed, or expired Bearer token.
+- 403 FORBIDDEN: API key lacks the required scope (e.g., "records:write").
+- 429 RATE_LIMITED: Sliding window quota exceeded; respect the Retry-After header.
+- 503 SERVICE_UNAVAILABLE: Temporary upstream maintenance; safe to retry idempotent requests with an Idempotency-Key header.

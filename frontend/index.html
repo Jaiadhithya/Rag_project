@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Folio — Local Vector Archive &amp; RAG Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F1B2D'/%3E%3Crect x='6' y='7' width='7' height='18' rx='1.5' fill='none' stroke='%23FFFFFF' stroke-width='2'/%3E%3Cpath d='M17 8h9M17 13h9M17 18h6M17 23h4' stroke='%23FFFFFF' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <meta name="description" content="Local Retrieval-Augmented Generation workbench powered by Ollama and ChromaDB cosine similarity search." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- Top Application Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <button
+          type="button"
+          class="icon-btn mobile-only"
+          id="openVaultBtn"
+          aria-label="Open document vault"
+          aria-controls="vaultSidebar"
+          aria-expanded="false"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h10" />
+          </svg>
+        </button>
+
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="7" height="16" rx="1.5" />
+              <path d="M14 5h7M14 10h7M14 15h5M14 20h3" />
+            </svg>
+          </span>
+          <div class="brand-text">
+            <span class="brand-name">Folio</span>
+            <span class="brand-tag">Local RAG Workbench</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="status-pill" id="ollamaStatusPill" role="status" aria-live="polite">
+          <span class="status-dot" id="ollamaStatusDot" aria-hidden="true"></span>
+          <span class="status-label" id="ollamaStatusText">Connecting to Ollama…</span>
+        </div>
+
+        <div class="model-picker-wrap">
+          <label for="modelSelect" class="sr-only">Chat model</label>
+          <select id="modelSelect" class="model-select" aria-label="Local Ollama chat model">
+            <option value="qwen2.5-coder:7b">qwen2.5-coder:7b</option>
+          </select>
+        </div>
+
+        <div class="topk-wrap" title="Number of nearest document chunks retrieved per question">
+          <label for="topKSelect" class="topk-label">Top-K</label>
+          <select id="topKSelect" class="topk-select" aria-label="Number of retrieved chunks">
+            <option value="2">2</option>
+            <option value="4" selected>4</option>
+            <option value="6">6</option>
+            <option value="8">8</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          id="newChatBtn"
+          title="Clear current chat thread"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span>New Thread</span>
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          id="toggleEvidenceBtn"
+          aria-controls="evidenceDrawer"
+          aria-expanded="true"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <span>Evidence</span>
+          <span class="pill-count" id="evidenceBadge">0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- System Alert Banner (shown only when Ollama or models need attention) -->
+    <div class="system-banner hidden" id="systemBanner" role="alert">
+      <div class="system-banner-inner">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+        </svg>
+        <p id="systemBannerText"></p>
+        <button type="button" class="btn btn-ghost btn-xs" id="retryHealthBtn">Recheck</button>
+      </div>
+    </div>
+
+    <!-- Drawer backdrop for mobile / tablet -->
+    <div class="drawer-backdrop" id="drawerBackdrop" aria-hidden="true"></div>
+
+    <!-- Three-Zone Precision Workbench -->
+    <div class="workbench" id="workbench">
+      <!-- LEFT RAIL: Vector Database / Document Vault -->
+      <aside class="vault-rail" id="vaultSidebar" aria-label="Knowledge Vault">
+        <div class="rail-header">
+          <div>
+            <p class="eyebrow">Vector Database</p>
+            <h2 class="rail-title">Knowledge Vault</h2>
+          </div>
+          <button type="button" class="icon-btn mobile-only" id="closeVaultBtn" aria-label="Close document vault">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- DB Telemetry Metrics -->
+        <div class="vault-metrics" aria-label="Database statistics">
+          <div class="metric-cell">
+            <span class="metric-label">Documents</span>
+            <span class="metric-value" id="statDocCount">0</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-label">Vector Chunks</span>
+            <span class="metric-value" id="statChunkCount">0</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-label">Metric</span>
+            <span class="metric-value metric-mono">Cosine</span>
+          </div>
+        </div>
+
+        <!-- Upload Dropzone -->
+        <div class="ingest-panel">
+          <div
+            class="dropzone"
+            id="dropzone"
+            role="button"
+            tabindex="0"
+            aria-label="Upload PDF, Markdown, or text documents to embed into ChromaDB"
+          >
+            <input
+              type="file"
+              id="fileInput"
+              accept=".pdf,.md,.txt"
+              multiple
+              hidden
+            />
+            <div class="dropzone-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 16V4m0 0-4 4m4-4 4 4" />
+                <path d="M20 16.5V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5" />
+              </svg>
+            </div>
+            <p class="dropzone-title">Drop files to embed</p>
+            <p class="dropzone-sub">PDF, Markdown, or TXT &middot; up to 15 MB</p>
+          </div>
+
+          <div class="ingest-actions">
+            <button type="button" class="btn btn-secondary btn-sm flex-1" id="openNoteModalBtn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+              <span>Paste Note</span>
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="loadSamplesBtn" title="Index the 3 built-in sample documents">
+              <span>Load Samples</span>
+            </button>
+          </div>
+
+          <div class="ingest-progress hidden" id="ingestProgress" role="status" aria-live="polite">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="ingestProgressText">Chunking &amp; embedding with nomic-embed-text…</span>
+          </div>
+        </div>
+
+        <!-- Indexed Document Ledger -->
+        <div class="ledger-header">
+          <div class="ledger-heading-row">
+            <span class="ledger-title">Indexed Sources</span>
+            <span class="scope-hint" id="scopeHint">All active</span>
+          </div>
+          <button type="button" class="text-btn danger-text hidden" id="clearAllDocsBtn">Clear all</button>
+        </div>
+
+        <div class="doc-list" id="docList" role="list" aria-label="Indexed documents">
+          <!-- Populated dynamically -->
+        </div>
+
+        <div class="rail-footer">
+          <span class="embed-badge">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+              <path d="M12 2 2 7l10 5 10-5-10-5ZM2 17l10 5 10-5M2 12l10 5 10-5" />
+            </svg>
+            <span id="embedModelFoot">nomic-embed-text &rarr; ChromaDB</span>
+          </span>
+        </div>
+      </aside>
+
+      <!-- CENTER STAGE: Grounded Chat Dialogue -->
+      <main class="chat-stage" id="chatStage" role="main">
+        <div class="chat-scroll" id="chatScroll" aria-live="polite">
+          <!-- Empty Welcome Architecture -->
+          <section class="empty-stage" id="emptyStage" aria-label="Getting started">
+            <div class="empty-header">
+              <p class="eyebrow">Local Retrieval-Augmented Generation</p>
+              <h1 class="hero-title">Ask your indexed documents with verifiable sources.</h1>
+              <p class="hero-subtitle">
+                Every question is embedded locally with <code class="inline-code">nomic-embed-text</code>, matched by cosine similarity in ChromaDB, and answered by your Ollama agent with clickable chunk citations.
+              </p>
+            </div>
+
+            <!-- Compact 3-Step Pipeline Schematic -->
+            <ol class="pipeline-schematic" aria-label="How the pipeline executes">
+              <li class="schematic-step">
+                <span class="step-index">01</span>
+                <div>
+                  <p class="step-name">Embed Query</p>
+                  <p class="step-desc">Ollama converts your question into a 768-dim vector in memory.</p>
+                </div>
+              </li>
+              <li class="schematic-step">
+                <span class="step-index">02</span>
+                <div>
+                  <p class="step-name">Cosine Search</p>
+                  <p class="step-desc">ChromaDB ranks stored chunks from 0.00 to 1.00 similarity.</p>
+                </div>
+              </li>
+              <li class="schematic-step">
+                <span class="step-index">03</span>
+                <div>
+                  <p class="step-name">Grounded Answer</p>
+                  <p class="step-desc">Top chunks + your question stream into your local chat model.</p>
+                </div>
+              </li>
+            </ol>
+
+            <!-- Starter Prompts -->
+            <div class="starter-section">
+              <p class="starter-label">Try a question against the sample vault</p>
+              <div class="starter-grid" id="starterGrid">
+                <button type="button" class="starter-card" data-prompt="What is Meridian Labs' PTO rollover limit and sabbatical policy?">
+                  <span class="starter-doc">meridian_handbook.md</span>
+                  <span class="starter-q">What is Meridian Labs' PTO rollover limit and sabbatical policy?</span>
+                </button>
+                <button type="button" class="starter-card" data-prompt="What are the Atlas API rate limits and webhook retry schedule?">
+                  <span class="starter-doc">atlas_api_guide.txt</span>
+                  <span class="starter-q">What are the Atlas API rate limits and webhook retry schedule?</span>
+                </button>
+                <button type="button" class="starter-card" data-prompt="How does this local RAG pipeline compute similarity and protect privacy?">
+                  <span class="starter-doc">local_rag_architecture.pdf</span>
+                  <span class="starter-q">How does this local RAG pipeline compute similarity and protect privacy?</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Conversation Messages -->
+          <div class="message-thread hidden" id="messageThread" role="log" aria-label="Conversation history"></div>
+        </div>
+
+        <!-- Grounded Composer -->
+        <div class="composer-shell">
+          <div class="scope-bar hidden" id="scopeBar">
+            <span class="scope-bar-text" id="scopeBarText">Searching 1 selected document</span>
+            <button type="button" class="text-btn" id="resetScopeBtn">Search all</button>
+          </div>
+
+          <form class="composer-form" id="chatForm">
+            <label for="questionInput" class="sr-only">Ask a question about your documents</label>
+            <textarea
+              id="questionInput"
+              class="composer-input"
+              rows="1"
+              placeholder="Ask about your documents… (Enter to send)"
+              maxlength="4000"
+              required
+            ></textarea>
+            <button type="submit" class="btn btn-primary send-btn" id="sendBtn" aria-label="Send question">
+              <span class="send-btn-label">Ask</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14M13 5l7 7-7 7" />
+              </svg>
+            </button>
+          </form>
+
+          <p class="composer-footnote">
+            <span id="composerHint">Runs 100% locally via Ollama &amp; ChromaDB</span>
+            <span class="kbd-hint"><kbd>Ctrl</kbd>+<kbd>K</kbd> focus &middot; <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
+          </p>
+        </div>
+      </main>
+
+      <!-- RIGHT RAIL: Vector Evidence Inspector -->
+      <aside class="evidence-rail" id="evidenceDrawer" aria-label="Vector Evidence Inspector">
+        <div class="rail-header">
+          <div>
+            <p class="eyebrow">Cosine Similarity Matches</p>
+            <h2 class="rail-title" id="evidenceTitle">Retrieval Inspector</h2>
+          </div>
+          <button type="button" class="icon-btn" id="closeEvidenceBtn" aria-label="Close evidence inspector">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="evidence-meta hidden" id="evidenceMeta"></div>
+
+        <div class="evidence-body" id="evidenceBody">
+          <div class="evidence-empty">
+            <div class="evidence-empty-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <path d="M8 9h8M8 13h6M8 17h4" />
+              </svg>
+            </div>
+            <p class="evidence-empty-title">No chunks inspected yet</p>
+            <p class="evidence-empty-desc">
+              Ask a question to inspect the exact ChromaDB chunks and cosine similarity scores sent to your Ollama model, or click any file in the vault to preview its stored chunks.
+            </p>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Modal: Add Text Note directly to Vector DB -->
+  <div class="modal-overlay hidden" id="noteModal" role="dialog" aria-modal="true" aria-labelledby="noteModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">Direct Vector Ingestion</p>
+          <h2 class="modal-title" id="noteModalTitle">Add a Note to ChromaDB</h2>
+        </div>
+        <button type="button" class="icon-btn" id="closeNoteModalBtn" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <form id="noteForm" class="modal-form">
+        <div class="field-group">
+          <label for="noteTitleInput" class="field-label">Document Title</label>
+          <input
+            type="text"
+            id="noteTitleInput"
+            class="field-input"
+            placeholder="e.g., Q4 Architecture Decisions"
+            maxlength="120"
+            required
+          />
+        </div>
+
+        <div class="field-group">
+          <label for="noteContentInput" class="field-label">Content (Markdown or plain text)</label>
+          <textarea
+            id="noteContentInput"
+            class="field-textarea"
+            rows="8"
+            placeholder="Paste notes, policies, meeting minutes, or code documentation to chunk and embed…"
+            minlength="10"
+            required
+          ></textarea>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="cancelNoteBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="saveNoteBtn">Embed &amp; Store</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div class="toast-region" id="toastRegion" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

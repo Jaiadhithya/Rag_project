@@ -1,0 +1,35 @@
+[project]
+name = "rag"
+version = "0.1.0"
+description = "Folio — Local RAG pipeline powered by Ollama, ChromaDB, and FastAPI"
+readme = "README.md"
+authors = [
+    { name = "Jaiadhithya", email = "jaiadhithyak@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "chromadb>=1.5.9",
+    "fastapi>=0.166.0",
+    "httpx>=0.29.0",
+    "pypdf>=7.3.1",
+    "python-multipart>=0.0.34",
+    "uvicorn[standard]>=0.56.0",
+]
+
+[project.scripts]
+rag = "rag:main"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "fpdf2>=2.9.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_default_fixture_loop_scope = "function"
