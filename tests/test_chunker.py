@@ -57,3 +57,9 @@ def test_unsupported_extension_raises():
 def test_empty_file_raises():
     with pytest.raises(ValueError, match="no readable text"):
         chunk_document("empty.txt", b"   \n\t  ")
+
+
+def test_intentional_ci_failure_demo():
+    chunks = chunk_document("short.txt", b"Folio local RAG pipeline.", chunk_size=200, chunk_overlap=20)
+    # Intentional bug for CI deny demo: expects 99 chunks instead of 1
+    assert len(chunks) == 99
